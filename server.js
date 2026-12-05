@@ -22,7 +22,7 @@ const WAZE_HEADERS = {
     'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7'
 };
 
-async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 10000) {
+async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 15000) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -35,6 +35,9 @@ async function fetchJsonWithTimeout(url, options = {}, timeoutMs = 10000) {
         return JSON.parse(text);
     } catch (err) {
         clearTimeout(timer);
+        if (err.name === 'AbortError') {
+            throw new Error(`Tempo esgotado após ${Math.round(timeoutMs / 1000)}s`);
+        }
         throw err;
     }
 }
@@ -44,7 +47,7 @@ async function fetchWazeData() {
 
     // 1. Tentativa direta do servidor Render para o Waze
     try {
-        const directData = await fetchJsonWithTimeout(TARGET_WAZE_URL, { headers: WAZE_HEADERS }, 9000);
+        const directData = await fetchJsonWithTimeout(TARGET_WAZE_URL, { headers: WAZE_HEADERS }, 12000);
         if (directData && Array.isArray(directData.alerts)) {
             return { data: directData, source: 'waze-direct' };
         }
@@ -57,18 +60,18 @@ async function fetchWazeData() {
         const proxy1 = `https://api.allorigins.win/raw?url=${encodeURIComponent(TARGET_WAZE_URL)}`;
         const p1Data = await fetchJsonWithTimeout(proxy1, {
             headers: { 'User-Agent': WAZE_HEADERS['User-Agent'] }
-        }, 10000);
+        }, 16000);
         if (p1Data && Array.isArray(p1Data.alerts)) {
             return { data: p1Data, source: 'allorigins-raw' };
         }
     } catch (err) {
-        lastError = new Error(`Proxy AllOrigins: ${err.message}`);
+        lastError = new Error(`Proxy AllOrigins Raw: ${err.message}`);
     }
 
     // 3. Tentativa via allorigins /get (retorna { contents: "..." })
     try {
         const proxy2 = `https://api.allorigins.win/get?url=${encodeURIComponent(TARGET_WAZE_URL)}`;
-        const wrapper = await fetchJsonWithTimeout(proxy2, {}, 10000);
+        const wrapper = await fetchJsonWithTimeout(proxy2, {}, 16000);
         if (wrapper && typeof wrapper.contents === 'string') {
             const parsedInner = JSON.parse(wrapper.contents);
             if (parsedInner && Array.isArray(parsedInner.alerts)) {
@@ -120,7 +123,7 @@ app.get('/api/blitz-natal', async (req, res) => {
         res.status(502).json({
             sucesso: false,
             erro: error.message,
-            detalhe: 'O Waze bloqueou a conexão direta e os relays públicos também falharam.'
+            detalhe: 'Falha ao obter resposta do Waze a partir do servidor em nuvem.'
         });
     }
 });
